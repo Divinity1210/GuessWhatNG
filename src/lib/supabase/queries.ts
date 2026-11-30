@@ -1,5 +1,6 @@
 import { createSupabaseBrowserClient, getAuthHeaders } from "./client";
 import { VIRAL_DEMO_QUESTIONS } from "@/lib/game/viral-engine";
+import { safeLocalGet, safeLocalSet } from "@/lib/storage";
 
 // Types
 
@@ -357,8 +358,8 @@ export async function getUserWallet(userId: string) {
   }
 
   if (typeof window !== "undefined") {
-    const localBonus = Number(localStorage.getItem(`gw_bonus_coins_${userId}`) ?? "0");
-    const localWithdrawn = Number(localStorage.getItem(`gw_withdrawn_${userId}`) ?? "0");
+    const localBonus = Number(safeLocalGet(`gw_bonus_coins_${userId}`) ?? "0");
+    const localWithdrawn = Number(safeLocalGet(`gw_withdrawn_${userId}`) ?? "0");
     return {
       coin_balance: baseCoins + localBonus,
       reward_balance: Math.max(0, baseRewards - localWithdrawn),
@@ -371,6 +372,14 @@ export async function getUserWallet(userId: string) {
     reward_balance: baseRewards,
     withdrawable_balance: baseWithdrawable,
   };
+}
+
+function safeReadLocalTxns(userId: string): WalletTxnRow[] {
+  try {
+    return JSON.parse(safeLocalGet(`gw_local_txns_${userId}`) ?? "[]") as WalletTxnRow[];
+  } catch {
+    return [];
+  }
 }
 
 export async function getWalletTransactions(userId: string, limit = 30) {
@@ -420,9 +429,7 @@ export async function getWalletTransactions(userId: string, limit = 30) {
       : dbTxns;
 
   if (typeof window !== "undefined") {
-    const localTxns: WalletTxnRow[] = JSON.parse(
-      localStorage.getItem(`gw_local_txns_${userId}`) ?? "[]",
-    );
+    const localTxns = safeReadLocalTxns(userId);
     if (localTxns.length > 0) {
       return [...localTxns, ...defaultDemoTxns].slice(0, limit);
     }
@@ -627,7 +634,7 @@ export async function updateProfile(
   updates: { username?: string; full_name?: string; avatar_url?: string | null; turf?: string },
 ) {
   if (updates.turf && typeof window !== "undefined") {
-    localStorage.setItem(`gw_turf_${userId}`, updates.turf);
+    safeLocalSet(`gw_turf_${userId}`, updates.turf);
   }
 
   try {
@@ -755,15 +762,15 @@ export async function claimDailyPollBonus(
   const todayKey = new Date().toISOString().slice(0, 10);
 
   if (typeof window !== "undefined") {
-    const lastDate = localStorage.getItem(`gw_poll_date_${userId}`);
+    const lastDate = safeLocalGet(`gw_poll_date_${userId}`);
     if (lastDate === todayKey) {
-      const currentStreak = Number(localStorage.getItem(`gw_streak_${userId}`) ?? "1");
+      const currentStreak = Number(safeLocalGet(`gw_streak_${userId}`) ?? "1");
       return { bonusCoins: 0, streakDays: currentStreak };
     }
   }
 
   const prevStreak =
-    typeof window !== "undefined" ? Number(localStorage.getItem(`gw_streak_${userId}`) ?? "1") : 1;
+    typeof window !== "undefined" ? Number(safeLocalGet(`gw_streak_${userId}`) ?? "1") : 1;
   const nextStreak = prevStreak + 1;
   const bonusCoins = nextStreak % 7 === 0 ? 100 : nextStreak % 3 === 0 ? 50 : 25;
 
@@ -774,10 +781,10 @@ export async function claimDailyPollBonus(
   }
 
   if (typeof window !== "undefined") {
-    localStorage.setItem(`gw_poll_date_${userId}`, todayKey);
-    localStorage.setItem(`gw_streak_${userId}`, String(nextStreak));
-    const localCoins = Number(localStorage.getItem(`gw_bonus_coins_${userId}`) ?? "0");
-    localStorage.setItem(`gw_bonus_coins_${userId}`, String(localCoins + bonusCoins));
+    safeLocalSet(`gw_poll_date_${userId}`, todayKey);
+    safeLocalSet(`gw_streak_${userId}`, String(nextStreak));
+    const localCoins = Number(safeLocalGet(`gw_bonus_coins_${userId}`) ?? "0");
+    safeLocalSet(`gw_bonus_coins_${userId}`, String(localCoins + bonusCoins));
   }
 
   return { bonusCoins, streakDays: nextStreak };
@@ -806,12 +813,10 @@ export async function topupCoinsVas(params: {
   }
 
   if (hasError && typeof window !== "undefined") {
-    const localCoins = Number(localStorage.getItem(`gw_bonus_coins_${params.userId}`) ?? "0");
-    localStorage.setItem(`gw_bonus_coins_${params.userId}`, String(localCoins + params.coins));
+    const localCoins = Number(safeLocalGet(`gw_bonus_coins_${params.userId}`) ?? "0");
+    safeLocalSet(`gw_bonus_coins_${params.userId}`, String(localCoins + params.coins));
 
-    const localTxns: WalletTxnRow[] = JSON.parse(
-      localStorage.getItem(`gw_local_txns_${params.userId}`) ?? "[]",
-    );
+    const localTxns = safeReadLocalTxns(params.userId);
     localTxns.unshift({
       id: Date.now(),
       type: "subscription_grant",
@@ -823,7 +828,7 @@ export async function topupCoinsVas(params: {
       note: `${params.carrier.toUpperCase()} Airtime VAS (${params.plan} · ₦${params.priceNgn})`,
       created_at: new Date().toISOString(),
     });
-    localStorage.setItem(`gw_local_txns_${params.userId}`, JSON.stringify(localTxns.slice(0, 30)));
+    safeLocalSet(`gw_local_txns_${params.userId}`, JSON.stringify(localTxns.slice(0, 30)));
   }
 }
 
@@ -849,15 +854,13 @@ export async function requestRewardWithdrawal(params: {
   }
 
   if (hasError && typeof window !== "undefined") {
-    const prevWithdrawn = Number(localStorage.getItem(`gw_withdrawn_${params.userId}`) ?? "0");
-    localStorage.setItem(
+    const prevWithdrawn = Number(safeLocalGet(`gw_withdrawn_${params.userId}`) ?? "0");
+    safeLocalSet(
       `gw_withdrawn_${params.userId}`,
       String(prevWithdrawn + params.amount),
     );
 
-    const localTxns: WalletTxnRow[] = JSON.parse(
-      localStorage.getItem(`gw_local_txns_${params.userId}`) ?? "[]",
-    );
+    const localTxns = safeReadLocalTxns(params.userId);
     localTxns.unshift({
       id: Date.now(),
       type: "withdrawal",
@@ -869,6 +872,6 @@ export async function requestRewardWithdrawal(params: {
       note: `Payout to ${params.bankName} (${params.accountNumber} · ${params.accountName})`,
       created_at: new Date().toISOString(),
     });
-    localStorage.setItem(`gw_local_txns_${params.userId}`, JSON.stringify(localTxns.slice(0, 30)));
+    safeLocalSet(`gw_local_txns_${params.userId}`, JSON.stringify(localTxns.slice(0, 30)));
   }
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { safeLocalGet, safeLocalSet } from "@/lib/storage";
+
 /**
  * GuessWhat Audio & Signature Background Music Engine ("The GuessWhat Groove")
  * - Zero-latency Web Audio API sound effects + polyphonic 4-bar Afrobeats/Kalimba/Rhodes loop
@@ -88,12 +90,12 @@ function getBgmMaster(ctx: AudioContext): GainNode {
 
 export function isSoundMuted(): boolean {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(SOUND_MUTE_KEY) === "1";
+  return safeLocalGet(SOUND_MUTE_KEY) === "1";
 }
 
 export function setSoundMuted(muted: boolean): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(SOUND_MUTE_KEY, muted ? "1" : "0");
+  safeLocalSet(SOUND_MUTE_KEY, muted ? "1" : "0");
   if (muted) {
     stopBackgroundMusic();
   }
@@ -102,7 +104,7 @@ export function setSoundMuted(muted: boolean): void {
 
 export function isMusicEnabled(): boolean {
   if (typeof window === "undefined") return true;
-  return window.localStorage.getItem(MUSIC_OFF_KEY) !== "1" && !isSoundMuted();
+  return safeLocalGet(MUSIC_OFF_KEY) !== "1" && !isSoundMuted();
 }
 
 export function isBackgroundMusicPlaying(): boolean {
@@ -256,7 +258,7 @@ function scheduleStep(ctx: AudioContext, step: number, time: number) {
 /** Start the signature GuessWhat background music loop */
 export function startBackgroundMusic(): void {
   if (typeof window === "undefined") return;
-  if (isSoundMuted() || window.localStorage.getItem(MUSIC_OFF_KEY) === "1") return;
+  if (isSoundMuted() || safeLocalGet(MUSIC_OFF_KEY) === "1") return;
 
   const ctx = getAudioContext();
   if (!ctx) return;
@@ -310,11 +312,11 @@ export function stopBackgroundMusic(): void {
 export function toggleBackgroundMusic(): boolean {
   if (typeof window === "undefined") return false;
   if (bgmIsRunning) {
-    window.localStorage.setItem(MUSIC_OFF_KEY, "1");
+    safeLocalSet(MUSIC_OFF_KEY, "1");
     stopBackgroundMusic();
     return false;
   } else {
-    window.localStorage.setItem(MUSIC_OFF_KEY, "0");
+    safeLocalSet(MUSIC_OFF_KEY, "0");
     startBackgroundMusic();
     return true;
   }

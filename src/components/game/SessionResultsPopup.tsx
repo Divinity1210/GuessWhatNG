@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useCallback, useId } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { getAuthHeaders } from "@/lib/supabase/client";
+import { safeLocalGet, safeLocalSet } from "@/lib/storage";
 import { Avatar } from "@/components/ui/Avatar";
 import {
   playSessionComplete,
@@ -402,9 +403,7 @@ export function SessionResultsPopup() {
             prevStatus !== "completed" &&
             effectiveStatus === "completed"
           ) {
-            if (typeof window !== "undefined") {
-              localStorage.setItem(`gw_popup_shown_${s.id}`, "1");
-            }
+            safeLocalSet(`gw_popup_shown_${s.id}`, "1");
             void openModalWithSession({
               sessionId: s.id,
               initialTab: "feedback",
@@ -418,9 +417,9 @@ export function SessionResultsPopup() {
             endedAgoMs >= 0 &&
             endedAgoMs <= 12 * 3600_000 &&
             typeof window !== "undefined" &&
-            !localStorage.getItem(`gw_popup_shown_${s.id}`)
+            !safeLocalGet(`gw_popup_shown_${s.id}`)
           ) {
-            localStorage.setItem(`gw_popup_shown_${s.id}`, "1");
+            safeLocalSet(`gw_popup_shown_${s.id}`, "1");
             void openModalWithSession({
               sessionId: s.id,
               initialTab: "feedback",

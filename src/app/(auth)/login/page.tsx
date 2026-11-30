@@ -10,6 +10,7 @@ import {
   GoogleIcon,
 } from "@/components/ui";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { formatAuthError } from "@/lib/storage";
 
 export default function LoginPage() {
   const { signIn, signInWithGoogle } = useAuth();
@@ -38,11 +39,7 @@ export default function LoginPage() {
     try {
       await signInWithGoogle({ next: "/dashboard" });
     } catch (err: unknown) {
-      if (err && typeof err === "object" && "message" in err) {
-        setError((err as { message: string }).message);
-      } else {
-        setError("Could not start Google sign-in. Please try again.");
-      }
+      setError(formatAuthError(err, "Could not start Google sign-in. Please try again."));
       setGoogleLoading(false);
     }
   };
@@ -56,11 +53,7 @@ export default function LoginPage() {
       await signIn({ email: email.trim(), password });
       window.location.href = "/dashboard";
     } catch (err: unknown) {
-      if (err && typeof err === "object" && "message" in err) {
-        setError((err as { message: string }).message);
-      } else {
-        setError("Invalid email/username or password");
-      }
+      setError(formatAuthError(err, "Invalid email/username or password"));
     } finally {
       setLoading(false);
     }

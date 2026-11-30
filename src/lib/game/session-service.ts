@@ -3,6 +3,7 @@ import {
   getAuthHeaders,
 } from "@/lib/supabase/client";
 import { VIRAL_DEMO_QUESTIONS } from "@/lib/game/viral-engine";
+import { safeLocalGet, safeLocalRemove, safeLocalSet } from "@/lib/storage";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,7 +42,7 @@ export type GameState = {
 function getFallbackUserId(): string {
   if (typeof window === "undefined") return "demo-naija-player";
   try {
-    const raw = localStorage.getItem("gw_demo_user");
+    const raw = safeLocalGet("gw_demo_user");
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed?.id) return parsed.id;
@@ -93,9 +94,7 @@ export async function joinSession(
         throw new Error(json.error);
       }
       if (res.ok && json.entryId) {
-        if (typeof window !== "undefined") {
-          localStorage.removeItem(`gw_answers_${json.entryId}`);
-        }
+        safeLocalRemove(`gw_answers_${json.entryId}`);
         return json.entryId as string;
       }
     }
@@ -109,7 +108,7 @@ export async function joinSession(
   const localEntryKey = `gw_entry_${userId}_${sessionId}`;
   if (typeof window !== "undefined") {
     const newEntryId = `local-entry-${sessionId}-${Date.now()}`;
-    localStorage.setItem(localEntryKey, newEntryId);
+    safeLocalSet(localEntryKey, newEntryId);
     return newEntryId;
   }
 
@@ -220,10 +219,14 @@ export async function submitAnswer(
   myStats?: { rank: number; points: number; responseMs: number; prize: number } | null;
 }> {
   if (typeof window !== "undefined") {
-    const raw = localStorage.getItem(`gw_answers_${entryId}`);
-    const map = raw ? JSON.parse(raw) : {};
-    map[questionId] = { optionId, responseMs, isLocked2x };
-    localStorage.setItem(`gw_answers_${entryId}`, JSON.stringify(map));
+    try {
+      const raw = safeLocalGet(`gw_answers_${entryId}`);
+      const map = raw ? JSON.parse(raw) : {};
+      map[questionId] = { optionId, responseMs, isLocked2x };
+      safeLocalSet(`gw_answers_${entryId}`, JSON.stringify(map));
+    } catch {
+      // Ignore corrupt local answer cache
+    }
   }
 
   if (entryId.startsWith("local-entry-")) {
@@ -324,7 +327,7 @@ export async function getMyAnswers(entryId: string) {
   }
 
   if (typeof window !== "undefined") {
-    const raw = localStorage.getItem(`gw_answers_${entryId}`);
+    const raw = safeLocalGet(`gw_answers_${entryId}`);
     if (raw) {
       try {
         return JSON.parse(raw) as Record<

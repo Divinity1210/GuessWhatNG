@@ -1,6 +1,7 @@
 "use client";
 
 import { createSupabaseBrowserClient } from "./client";
+import { safeLocalRemove } from "@/lib/storage";
 
 export type SignUpPayload = {
   email: string;
@@ -18,10 +19,13 @@ export type SignInPayload = {
 };
 
 function clearLocalDemoStorage() {
-  if (typeof window !== "undefined") {
-    localStorage.removeItem("gw_demo_user");
-    localStorage.removeItem("gw_demo_profile");
+  if (typeof window === "undefined") return;
+  safeLocalRemove("gw_demo_user");
+  safeLocalRemove("gw_demo_profile");
+  try {
     document.cookie = "gw_demo_session=; path=/; max-age=0";
+  } catch {
+    // Ignore cookie write failures in restricted contexts
   }
 }
 

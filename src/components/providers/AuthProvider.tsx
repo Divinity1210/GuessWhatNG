@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { User, Session } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { safeLocalGet, safeLocalRemove } from "@/lib/storage";
 import {
   signUp as authSignUp,
   signIn as authSignIn,
@@ -51,9 +52,9 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function clearLegacyDemoStorage() {
   if (typeof window === "undefined") return;
+  safeLocalRemove("gw_demo_user");
+  safeLocalRemove("gw_demo_profile");
   try {
-    localStorage.removeItem("gw_demo_user");
-    localStorage.removeItem("gw_demo_profile");
     document.cookie = "gw_demo_session=; path=/; max-age=0";
   } catch {
     // Ignore storage failures
@@ -68,16 +69,8 @@ function buildProfileFromUser(user: User): Profile {
     "player";
   const fullName =
     (typeof meta.full_name === "string" && meta.full_name.trim()) || username;
-  let localTurf: string | null = null;
-  let localStreak: string | null = null;
-  if (typeof window !== "undefined") {
-    try {
-      localTurf = localStorage.getItem(`gw_turf_${user.id}`);
-      localStreak = localStorage.getItem(`gw_streak_${user.id}`);
-    } catch {
-      // Ignore storage failures
-    }
-  }
+  const localTurf = safeLocalGet(`gw_turf_${user.id}`);
+  const localStreak = safeLocalGet(`gw_streak_${user.id}`);
   return {
     id: user.id,
     username,
@@ -112,16 +105,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .single();
         if (data) {
           const p = data as Profile;
-          if (typeof window !== "undefined") {
-            const localTurf = localStorage.getItem(`gw_turf_${userId}`);
-            const localStreak = localStorage.getItem(`gw_streak_${userId}`);
-            return {
-              ...p,
-              turf: localTurf || p.turf || "lagos",
-              streak_days: localStreak ? Number(localStreak) : p.streak_days || 1,
-            };
-          }
-          return p;
+          const localTurf = safeLocalGet(`gw_turf_${userId}`);
+          const localStreak = safeLocalGet(`gw_streak_${userId}`);
+          return {
+            ...p,
+            turf: localTurf || p.turf || "lagos",
+            streak_days: localStreak ? Number(localStreak) : p.streak_days || 1,
+          };
         }
       } catch {
         // Fall through to metadata-backed profile only for authenticated user

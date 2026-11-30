@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getTodaysStreetPoll, buildWhatsAppShareUrl } from "@/lib/game/viral-engine";
 import { claimDailyPollBonus } from "@/lib/supabase/queries";
+import { safeLocalGet, safeLocalSet } from "@/lib/storage";
 import {
   FlameIcon,
   CoinsIcon,
@@ -36,8 +37,8 @@ export function DailyStreetHeatCard({
   useEffect(() => {
     if (typeof window === "undefined" || !userId) return;
     const todayKey = new Date().toISOString().slice(0, 10);
-    const savedPick = localStorage.getItem(`gw_poll_pick_${userId}_${todayKey}`);
-    const savedStreak = Number(localStorage.getItem(`gw_streak_${userId}`) ?? "1");
+    const savedPick = safeLocalGet(`gw_poll_pick_${userId}_${todayKey}`);
+    const savedStreak = Number(safeLocalGet(`gw_streak_${userId}`) ?? "1");
     setStreakDays(savedStreak);
     if (savedPick) {
       setSelectedOptionId(savedPick);
@@ -50,9 +51,7 @@ export function DailyStreetHeatCard({
     setSelectedOptionId(optionId);
 
     const todayKey = new Date().toISOString().slice(0, 10);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(`gw_poll_pick_${userId}_${todayKey}`, optionId);
-    }
+    safeLocalSet(`gw_poll_pick_${userId}_${todayKey}`, optionId);
 
     try {
       const { bonusCoins, streakDays: newStreak } = await claimDailyPollBonus(userId);

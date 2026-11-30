@@ -10,6 +10,7 @@ import {
   GoogleIcon,
 } from "@/components/ui/Icons";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { formatAuthError, safeLocalSet } from "@/lib/storage";
 
 export default function SignUpPage() {
   const { signUp, signInWithGoogle } = useAuth();
@@ -42,11 +43,7 @@ export default function SignUpPage() {
         next: "/dashboard",
       });
     } catch (err: unknown) {
-      if (err && typeof err === "object" && "message" in err) {
-        setError((err as { message: string }).message);
-      } else {
-        setError("Could not start Google sign-in. Please try again.");
-      }
+      setError(formatAuthError(err, "Could not start Google sign-in. Please try again."));
       setGoogleLoading(false);
     }
   };
@@ -74,21 +71,13 @@ export default function SignUpPage() {
       });
 
       if (result.session) {
-        try {
-          localStorage.setItem("gw_pending_onboarding", "1");
-        } catch {
-          // Ignore storage failures
-        }
+        safeLocalSet("gw_pending_onboarding", "1");
         window.location.href = "/dashboard?welcome=1";
       } else {
         setSuccess(true);
       }
     } catch (err: unknown) {
-      if (err && typeof err === "object" && "message" in err) {
-        setError((err as { message: string }).message);
-      } else {
-        setError("Something went wrong. Please try again.");
-      }
+      setError(formatAuthError(err, "Something went wrong. Please try again."));
     } finally {
       setLoading(false);
     }
