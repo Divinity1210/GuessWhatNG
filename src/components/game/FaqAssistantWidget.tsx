@@ -83,6 +83,7 @@ export function AskAiFaqButton({
 export function FaqAssistantWidget() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [messages, setMessages] = useState<ChatTurn[]>([INITIAL_ASSISTANT_TURN]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
@@ -180,8 +181,56 @@ export function FaqAssistantWidget() {
     }
   }, [open]);
 
-  // Never clutter active gameplay screen
-  if (pathname.startsWith("/play")) return null;
+  // Hide floating launcher while typing in any input/form on screen
+  useEffect(() => {
+    if (open) {
+      setKeyboardFocused(false);
+      return;
+    }
+
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+
+    const handleFocusIn = (e: FocusEvent) => {
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      if (isEditableTarget(e.target)) {
+        setKeyboardFocused(true);
+      }
+    };
+
+    const handleFocusOut = () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        setKeyboardFocused(isEditableTarget(document.activeElement));
+      }, 80);
+    };
+
+    document.addEventListener("focusin", handleFocusIn);
+    document.addEventListener("focusout", handleFocusOut);
+    return () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      document.removeEventListener("focusin", handleFocusIn);
+      document.removeEventListener("focusout", handleFocusOut);
+    };
+  }, [open]);
+
+  const hideFloatingLauncher =
+    pathname.startsWith("/play") ||
+    pathname.startsWith("/community") ||
+    pathname.startsWith("/support") ||
+    keyboardFocused;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,7 +240,7 @@ export function FaqAssistantWidget() {
   return (
     <>
       {/* Floating Launcher Pill */}
-      {!open && (
+      {!open && !hideFloatingLauncher && (
         <button
           type="button"
           onClick={() => setOpen(true)}

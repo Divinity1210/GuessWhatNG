@@ -131,9 +131,10 @@ export function PwaInstallManager() {
 
   if (isStandalone) return null;
 
-  const isPlayRoute = pathname === "/play";
+  const isQuietRoute =
+    pathname.startsWith("/play") || pathname.startsWith("/community");
   const canShowFloatingBanner =
-    !isPlayRoute && !dismissed && (Boolean(deferredPrompt) || isIos);
+    !isQuietRoute && !dismissed && (Boolean(deferredPrompt) || isIos);
 
   return (
     <>

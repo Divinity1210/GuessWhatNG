@@ -13,8 +13,12 @@ import {
 } from "@/components/game/SessionResultsPopup";
 import { OnboardingTour } from "@/components/game/OnboardingTour";
 import { FeedbackPopup } from "@/components/game/FeedbackPopup";
-import { FaqAssistantWidget } from "@/components/game/FaqAssistantWidget";
 import {
+  FaqAssistantWidget,
+  openFaqAssistant,
+} from "@/components/game/FaqAssistantWidget";
+import {
+  BrainIcon,
   HomeIcon,
   PlayIcon,
   TrophyIcon,
@@ -215,6 +219,21 @@ export default function PlayerLayout({ children }: { children: React.ReactNode }
               <span className="flex items-center gap-2.5">
                 <BarChartIcon className="size-4 text-accent" />
                 <span>Session Results</span>
+              </span>
+              <ChevronRightIcon className="size-3.5 text-slate-400" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playMenuClick();
+                openFaqAssistant();
+              }}
+              className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold bg-white/[0.04] text-slate-200 border border-white/10 hover:border-accent/35 hover:text-white transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <BrainIcon className="size-4 text-accent" />
+                <span>Ask AI Help</span>
               </span>
               <ChevronRightIcon className="size-3.5 text-slate-400" />
             </button>
@@ -439,6 +458,22 @@ export default function PlayerLayout({ children }: { children: React.ReactNode }
                   <span className="flex items-center gap-2.5">
                     <BarChartIcon className="size-4 text-accent" />
                     <span>Session Results &amp; Leaderboard</span>
+                  </span>
+                  <ChevronRightIcon className="size-4 text-slate-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMenuClick();
+                    setMenuOpen(false);
+                    openFaqAssistant();
+                  }}
+                  className="w-full flex min-h-12 items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold bg-white/[0.04] text-slate-100 border border-white/10 active:bg-white/[0.08]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <BrainIcon className="size-4 text-accent" />
+                    <span>Ask AI Help</span>
                   </span>
                   <ChevronRightIcon className="size-4 text-slate-400" />
                 </button>
