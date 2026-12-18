@@ -15,11 +15,14 @@ import {
   VolumeMuteIcon,
 } from "@/components/ui/Icons";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { getAuthHeaders } from "@/lib/supabase/client";
 import { getActiveSessions, type SessionRow } from "@/lib/supabase/queries";
 import {
-  joinSession,
+  joinSessionWithMeta,
   getSessionQuestions,
   submitAnswer,
+  DailyPlayLimitError,
+  type DailyPlaysInfo,
   type SessionQuestion,
 } from "@/lib/game/session-service";
 import { openSessionResultsPopup } from "@/components/game/SessionResultsPopup";
@@ -88,6 +91,7 @@ export default function PlayPage() {
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [dailyPlays, setDailyPlays] = useState<DailyPlaysInfo | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundMuted, setSoundMutedState] = useState(false);
   const [musicPlaying, setMusicPlaying] = useState(false);
@@ -171,9 +175,16 @@ export default function PlayPage() {
     let mounted = true;
     async function load() {
       try {
-        const res = await fetch("/api/game/session", { cache: "no-store" });
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/game/session?includeDailyPlays=1", {
+          cache: "no-store",
+          headers,
+        });
         if (res.ok && mounted) {
           const data = await res.json();
+          if (data.dailyPlays) {
+            setDailyPlays(data.dailyPlays as DailyPlaysInfo);
+          }
           if (data.session) {
             setActiveSession(data.session as SessionRow);
             return;
@@ -245,6 +256,9 @@ export default function PlayPage() {
     }
   }, [isSessionEnded, phase, activeSession?.id, entryId]);
 
+  const isDailyLimitReached =
+    dailyPlays !== null && dailyPlays.remaining <= 0;
+
   const handleStartPlay = async () => {
     if (!activeSession || joining || isSessionEnded) {
       if (isSessionEnded && activeSession?.id) {
@@ -255,6 +269,12 @@ export default function PlayPage() {
       }
       return;
     }
+    if (isDailyLimitReached && dailyPlays) {
+      setJoinError(
+        `Daily play limit reached (${dailyPlays.used} of ${dailyPlays.limit} plays used today). Your allowance resets at 12:00 AM WAT.`,
+      );
+      return;
+    }
     setJoining(true);
     setJoinError(null);
     playGameStart();
@@ -262,11 +282,14 @@ export default function PlayPage() {
     void requestBrowserFullscreen();
 
     try {
-      const [eid, qs] = await Promise.all([
-        joinSession(activeSession.id, true, user?.id),
+      const [joinRes, qs] = await Promise.all([
+        joinSessionWithMeta(activeSession.id, true, user?.id),
         getSessionQuestions(activeSession.id),
       ]);
-      setEntryId(eid);
+      if (joinRes.dailyPlays) {
+        setDailyPlays(joinRes.dailyPlays);
+      }
+      setEntryId(joinRes.entryId);
       setQuestions(qs);
       setCurrentIndex(0);
       setTotalTimeMs(0);
@@ -276,6 +299,9 @@ export default function PlayPage() {
       setLiveQuestionMs(0);
       setPhase("playing");
     } catch (err: unknown) {
+      if (err instanceof DailyPlayLimitError && err.dailyPlays) {
+        setDailyPlays(err.dailyPlays);
+      }
       const msg =
         err && typeof err === "object" && "message" in err
           ? (err as { message: string }).message
@@ -319,10 +345,12 @@ export default function PlayPage() {
     opt: SessionQuestion["questions"]["question_options"][0],
   ) => {
     if (!entryId || submitting || !activeSession || isSessionEnded) return;
+    // Ignore accidental pre-taps right as the question renders
+    if (Date.now() - questionStartTime < 350) return;
     setSubmitting(true);
     playOptionSelect();
 
-    const responseMs = Math.max(300, Date.now() - questionStartTime);
+    const responseMs = Math.max(800, Date.now() - questionStartTime);
     const currentQ = questions[currentIndex];
     const isLast = currentIndex >= questions.length - 1;
 
@@ -343,6 +371,10 @@ export default function PlayPage() {
         false,
         activeSession.id,
       );
+
+      if (result.dailyPlays) {
+        setDailyPlays(result.dailyPlays);
+      }
 
       if (result.sessionEnded) {
         stopBackgroundMusic();
@@ -436,12 +468,29 @@ export default function PlayPage() {
               <Button
                 size="lg"
                 onClick={handleStartPlay}
-                disabled={joining || !activeSession || isSessionEnded}
+                disabled={joining || !activeSession || isSessionEnded || isDailyLimitReached}
                 className="w-full sm:w-auto px-14 py-4 text-base font-bold inline-flex items-center justify-center gap-2.5 shadow-lg"
               >
                 <PlayIcon className="size-5 fill-current" />
-                <span>{joining ? "Starting..." : "Start Round"}</span>
+                <span>
+                  {joining
+                    ? "Starting..."
+                    : isDailyLimitReached && dailyPlays
+                    ? `Daily Limit Reached (${dailyPlays.used}/${dailyPlays.limit})`
+                    : "Start Round"}
+                </span>
               </Button>
+              {dailyPlays && (
+                <p
+                  className={`text-xs font-medium ${
+                    isDailyLimitReached ? "text-amber-300" : "text-slate-400"
+                  }`}
+                >
+                  {isDailyLimitReached
+                    ? `All ${dailyPlays.limit} daily plays used. Resets at 12:00 AM WAT.`
+                    : `Daily plays remaining: ${dailyPlays.remaining} of ${dailyPlays.limit} (resets 12:00 AM WAT)`}
+                </p>
+              )}
             </div>
           ) : (
             <div className="pt-1 flex flex-col items-stretch sm:items-center gap-3">
@@ -858,7 +907,12 @@ export default function PlayPage() {
 
           {!isEnded && (
             <p className="text-xs text-slate-400">
-              Votes unlock at <span className="font-mono text-slate-200">00:00</span>. Replay free anytime.{" "}
+              Votes unlock when session ends.{" "}
+              {dailyPlays
+                ? dailyPlays.remaining > 0
+                  ? `${dailyPlays.remaining} of ${dailyPlays.limit} daily plays left today.`
+                  : `All ${dailyPlays.limit} daily plays used today (resets 12:00 AM WAT).`
+                : "Up to 5 plays allowed per day."}{" "}
               <Link
                 href="/how-to-play#scoring"
                 className="font-semibold text-accent hover:underline"
@@ -866,6 +920,12 @@ export default function PlayPage() {
                 Scoring rules
               </Link>
             </p>
+          )}
+
+          {joinError && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-200">
+              {joinError}
+            </div>
           )}
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
@@ -900,8 +960,13 @@ export default function PlayPage() {
                 variant="secondary"
                 size="lg"
                 onClick={handleStartPlay}
+                disabled={joining || isDailyLimitReached}
               >
-                Play Again
+                {isDailyLimitReached && dailyPlays
+                  ? `Limit Reached (${dailyPlays.used}/${dailyPlays.limit})`
+                  : dailyPlays
+                  ? `Play Again (${dailyPlays.remaining} left)`
+                  : "Play Again"}
               </Button>
             )}
           </div>

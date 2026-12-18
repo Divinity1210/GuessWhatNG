@@ -160,6 +160,28 @@ export async function POST(request: NextRequest) {
         : `payout:${userId}:${amount}:${accountNumber}:${Math.floor(Date.now() / 15000)}`;
 
     const supabase = createSupabaseServiceClient();
+
+    // Prevent withdrawing to a 10-digit NUBAN already bound to another player's account
+    const { data: otherBanks } = await supabase
+      .from("app_settings")
+      .select("key, value")
+      .like("key", "payout_bank_%")
+      .neq("key", `payout_bank_${userId}`);
+    const duplicateOwner = (otherBanks ?? []).find((row) => {
+      const val = (row.value ?? {}) as { accountNumber?: string };
+      return String(val.accountNumber ?? "").replace(/\D/g, "") === accountNumber;
+    });
+    if (duplicateOwner) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "This bank account number is already registered to another GuessWhat account. Each player must withdraw to their own unique bank account.",
+        },
+        { status: 409 },
+      );
+    }
+
     const { data, error } = await supabase.rpc("process_payout_withdrawal", {
       p_user_id: userId,
       p_amount: amount,

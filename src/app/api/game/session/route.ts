@@ -1,10 +1,89 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomInt } from "crypto";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import {
   getOptionalAuthUser,
   isUuid,
   requireAuthUser,
 } from "@/lib/supabase/api-auth";
+
+const DEFAULT_MAX_DAILY_PLAYS = 5;
+const MIN_QUESTION_RESPONSE_MS = 800;
+const MIN_INTER_ANSWER_WALL_MS = 650;
+const UI_INTERSTITIAL_MS = 900;
+const WAT_OFFSET_MS = 60 * 60 * 1000;
+
+type DailyPlaysSummary = {
+  used: number;
+  limit: number;
+  remaining: number;
+  resetsAt: string;
+};
+
+function getWatDayWindow(nowMs = Date.now()) {
+  const watDate = new Date(nowMs + WAT_OFFSET_MS);
+  const startOfWatDayMs =
+    Date.UTC(
+      watDate.getUTCFullYear(),
+      watDate.getUTCMonth(),
+      watDate.getUTCDate(),
+    ) - WAT_OFFSET_MS;
+  return {
+    dayStartIso: new Date(startOfWatDayMs).toISOString(),
+    resetsAtIso: new Date(startOfWatDayMs + 86_400_000).toISOString(),
+  };
+}
+
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = randomInt(0, i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+async function getDailyPlaysSummary(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  userId: string,
+): Promise<DailyPlaysSummary> {
+  const { dayStartIso, resetsAtIso } = getWatDayWindow();
+  const [{ data: defaultsRow }, { count: usedCount }] = await Promise.all([
+    supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "session_defaults")
+      .maybeSingle(),
+    supabase
+      .from("audit_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("actor_id", userId)
+      .in("action", ["gameplay_start", "gameplay_replay"])
+      .gte("created_at", dayStartIso),
+  ]);
+
+  const rawLimit =
+    defaultsRow?.value && typeof defaultsRow.value === "object"
+      ? Number(
+          (defaultsRow.value as Record<string, unknown>).max_daily_plays ??
+            DEFAULT_MAX_DAILY_PLAYS,
+        )
+      : DEFAULT_MAX_DAILY_PLAYS;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit >= 1
+      ? Math.floor(rawLimit)
+      : DEFAULT_MAX_DAILY_PLAYS;
+  const used = Math.max(0, usedCount ?? 0);
+
+  return {
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    resetsAt: resetsAtIso,
+  };
+}
 
 const DEFAULT_PRIZE_STRUCTURE = [
   { rank_from: 1, rank_to: 1, amount: 100000 },
@@ -82,6 +161,7 @@ export async function GET(req: NextRequest) {
     const sessionId = searchParams.get("sessionId");
     const includeQuestions = searchParams.get("includeQuestions") === "1";
     const includeFeedback = searchParams.get("includeFeedback") === "1";
+    const includeDailyPlays = searchParams.get("includeDailyPlays") === "1";
     const preferCompleted = searchParams.get("preferCompleted") === "1";
     const entryIdParam = searchParams.get("entryId") || "";
     const supabase = createSupabaseServiceClient();
@@ -207,9 +287,8 @@ export async function GET(req: NextRequest) {
           questions: q
             ? {
                 ...q,
-                question_options: [...(q.question_options ?? [])].sort(
-                  (a, b) => a.position - b.position,
-                ),
+                // Randomize option order on every round to prevent coordinate pre-tapping
+                question_options: shuffleArray(q.question_options ?? []),
               }
             : null,
         };
@@ -223,8 +302,15 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const authUser = includeFeedback ? await getOptionalAuthUser(req) : null;
+    const authUser =
+      includeFeedback || includeDailyPlays
+        ? await getOptionalAuthUser(req)
+        : null;
     const verifiedUserId = authUser?.id ?? null;
+    const dailyPlays =
+      includeDailyPlays && verifiedUserId
+        ? await getDailyPlaysSummary(supabase, verifiedUserId)
+        : null;
 
     // Verify ownership if entryIdParam is passed so another player's picks cannot be read
     let verifiedEntryId: string | null = null;
@@ -291,6 +377,7 @@ export async function GET(req: NextRequest) {
         sessions,
         totalGuesses,
         leaderboard: normalizedLeaderboard,
+        ...(dailyPlays ? { dailyPlays } : {}),
       });
     }
 
@@ -356,6 +443,7 @@ export async function GET(req: NextRequest) {
 
     let mostSelectedHits = 0;
     let top3Hits = 0;
+    const isFeedbackSealed = targetSession?.status !== "completed";
 
     const questionFeedbacks = (sqFeedbackData ?? []).map((sq) => {
       const q = (Array.isArray(sq.questions) ? sq.questions[0] : sq.questions) as {
@@ -385,6 +473,45 @@ export async function GET(req: NextRequest) {
         0,
       );
 
+      const myPick = q ? myPickByQuestion.get(q.id) : undefined;
+      let myPointsEarned: number | null = null;
+
+      // Seal live crowd vote shares, option rankings, and points while session is active
+      if (isFeedbackSealed) {
+        const sealedOptions = rawOptions.map((opt) => ({
+          rank: 0,
+          optionId: opt.id,
+          label: opt.label,
+          mediaUrl: opt.media_url,
+          position: opt.position,
+          selectionCount: 0,
+          percentage: 0,
+          points: 0,
+          avgResponseMs: 0,
+          isMostSelected: false,
+          isLeastSelected: false,
+          isMyPick: myPick?.optionId === opt.id,
+        }));
+
+        return {
+          position: sq.position,
+          questionId: sq.question_id,
+          title: q?.title || `Question ${sq.position}`,
+          category: q?.category || "General",
+          type: q?.type || "text",
+          notes: q?.notes || null,
+          totalSelections: questionTotalSelections,
+          avgResponseMs:
+            questionTotalSelections > 0
+              ? Math.round(questionTotalMs / questionTotalSelections)
+              : 0,
+          mySelectedOptionId: myPick?.optionId ?? null,
+          myResponseMs: myPick?.responseMs ?? null,
+          myPointsEarned: null,
+          options: sealedOptions,
+        };
+      }
+
       const rankedOptions = [...rawOptions].sort((a, b) => {
         const aCount = optCountMap.get(a.id) ?? 0;
         const bCount = optCountMap.get(b.id) ?? 0;
@@ -395,9 +522,6 @@ export async function GET(req: NextRequest) {
         }
         return (a.position ?? 0) - (b.position ?? 0);
       });
-
-      const myPick = q ? myPickByQuestion.get(q.id) : undefined;
-      let myPointsEarned: number | null = null;
 
       const options = rankedOptions.map((opt, idx) => {
         const rank = idx + 1;
@@ -595,21 +719,45 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { data: existing } = await supabase
-        .from("session_entries")
-        .select("id, joined_at, completed_at, total_score, total_response_ms, final_rank")
-        .eq("session_id", sessionId)
-        .eq("user_id", userId)
-        .maybeSingle();
-
-      const { count: priorStarts } = await supabase
-        .from("audit_logs")
-        .select("id", { count: "exact", head: true })
-        .eq("actor_id", userId)
-        .eq("target_id", sessionId)
-        .in("action", ["gameplay_start", "gameplay_replay"]);
+      const [{ data: existing }, { count: priorStarts }, dailyPlays] =
+        await Promise.all([
+          supabase
+            .from("session_entries")
+            .select("id, joined_at, completed_at, total_score, total_response_ms, final_rank")
+            .eq("session_id", sessionId)
+            .eq("user_id", userId)
+            .maybeSingle(),
+          supabase
+            .from("audit_logs")
+            .select("id", { count: "exact", head: true })
+            .eq("actor_id", userId)
+            .eq("target_id", sessionId)
+            .in("action", ["gameplay_start", "gameplay_replay"]),
+          getDailyPlaysSummary(supabase, userId),
+        ]);
 
       const attemptNumber = (priorStarts ?? (existing ? 1 : 0)) + 1;
+      const consumesDailyPlay = !existing || Boolean(replay || existing.completed_at);
+
+      if (consumesDailyPlay && dailyPlays.remaining <= 0) {
+        return NextResponse.json(
+          {
+            error: `Daily play limit reached (${dailyPlays.used} of ${dailyPlays.limit} plays used today). Your allowance resets at 12:00 AM WAT.`,
+            dailyLimitReached: true,
+            dailyPlays,
+          },
+          { status: 429 },
+        );
+      }
+
+      const nextDailyPlays: DailyPlaysSummary = consumesDailyPlay
+        ? {
+            used: dailyPlays.used + 1,
+            limit: dailyPlays.limit,
+            remaining: Math.max(0, dailyPlays.limit - (dailyPlays.used + 1)),
+            resetsAt: dailyPlays.resetsAt,
+          }
+        : dailyPlays;
 
       if (existing) {
         if (replay || existing.completed_at) {
@@ -666,7 +814,12 @@ export async function POST(req: NextRequest) {
             },
           });
         }
-        return NextResponse.json({ ok: true, entryId: existing.id, attemptNumber });
+        return NextResponse.json({
+          ok: true,
+          entryId: existing.id,
+          attemptNumber,
+          dailyPlays: nextDailyPlays,
+        });
       }
 
       const { data: created, error: createErr } = await supabase
@@ -695,7 +848,12 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      return NextResponse.json({ ok: true, entryId: created.id, attemptNumber: 1 });
+      return NextResponse.json({
+        ok: true,
+        entryId: created.id,
+        attemptNumber: 1,
+        dailyPlays: nextDailyPlays,
+      });
     }
 
     if (action === "answer") {
@@ -709,18 +867,27 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Missing or invalid answer fields" }, { status: 400 });
       }
 
-      const [{ data: sessionRow }, { data: entryRow }] = await Promise.all([
-        supabase
-          .from("game_sessions")
-          .select("id, name, status, ends_at")
-          .eq("id", sessionId)
-          .maybeSingle(),
-        supabase
-          .from("session_entries")
-          .select("id, user_id, session_id")
-          .eq("id", entryId)
-          .maybeSingle(),
-      ]);
+      const [{ data: sessionRow }, { data: entryRow }, { data: prevAnsRow }] =
+        await Promise.all([
+          supabase
+            .from("game_sessions")
+            .select("id, name, status, ends_at")
+            .eq("id", sessionId)
+            .maybeSingle(),
+          supabase
+            .from("session_entries")
+            .select("id, user_id, session_id, joined_at")
+            .eq("id", entryId)
+            .maybeSingle(),
+          supabase
+            .from("answers")
+            .select("answered_at")
+            .eq("entry_id", entryId)
+            .neq("question_id", questionId)
+            .order("answered_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
 
       if (!entryRow || entryRow.session_id !== sessionId) {
         return NextResponse.json({ error: "Session entry not found" }, { status: 404 });
@@ -774,7 +941,43 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const safeMs = Math.max(200, Math.min(Number(responseMs) || 2000, 600000));
+      const nowAnswerMs = Date.now();
+      const prevAnsweredAtMs = prevAnsRow?.answered_at
+        ? new Date(prevAnsRow.answered_at).getTime()
+        : null;
+      const joinedAtMs = entryRow.joined_at
+        ? new Date(entryRow.joined_at).getTime()
+        : null;
+
+      // Reject scripted submissions arriving faster than the mandatory UI interstitial
+      if (
+        prevAnsweredAtMs !== null &&
+        nowAnswerMs - prevAnsweredAtMs < MIN_INTER_ANSWER_WALL_MS
+      ) {
+        return NextResponse.json(
+          { error: "Submission too fast. Please wait for each question to load." },
+          { status: 429 },
+        );
+      }
+
+      const rawClientMs = Number(responseMs) || 2000;
+      const serverElapsedMs =
+        prevAnsweredAtMs !== null
+          ? Math.max(0, nowAnswerMs - prevAnsweredAtMs - UI_INTERSTITIAL_MS)
+          : joinedAtMs !== null
+          ? Math.max(0, nowAnswerMs - joinedAtMs)
+          : null;
+
+      // Prevent artificially low client-spoofed responseMs while allowing normal mobile latency
+      let verifiedMs = rawClientMs;
+      if (serverElapsedMs !== null && rawClientMs < serverElapsedMs - 3500) {
+        verifiedMs = Math.max(MIN_QUESTION_RESPONSE_MS, serverElapsedMs - 2000);
+      }
+
+      const safeMs = Math.max(
+        MIN_QUESTION_RESPONSE_MS,
+        Math.min(Math.round(verifiedMs), 600000),
+      );
 
       const { error: ansErr } = await supabase.from("answers").upsert(
         {
@@ -920,10 +1123,15 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const updatedDailyPlays = completed
+        ? await getDailyPlaysSummary(supabase, userId)
+        : undefined;
+
       return NextResponse.json({
         ok: true,
         completed,
         myStats,
+        ...(updatedDailyPlays ? { dailyPlays: updatedDailyPlays } : {}),
       });
     }
 

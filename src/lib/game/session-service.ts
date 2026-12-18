@@ -28,6 +28,38 @@ export type SessionQuestion = {
   };
 };
 
+export type DailyPlaysInfo = {
+  used: number;
+  limit: number;
+  remaining: number;
+  resetsAt: string;
+};
+
+export type JoinSessionResult = {
+  entryId: string;
+  dailyPlays?: DailyPlaysInfo;
+};
+
+export class DailyPlayLimitError extends Error {
+  dailyPlays?: DailyPlaysInfo;
+  constructor(message: string, dailyPlays?: DailyPlaysInfo) {
+    super(message);
+    this.name = "DailyPlayLimitError";
+    this.dailyPlays = dailyPlays;
+  }
+}
+
+function shuffleLocalOptions<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
 export type GameState = {
   entryId: string;
   sessionId: string;
@@ -55,11 +87,11 @@ function getFallbackUserId(): string {
 
 // Join Session (Free to Play + Supports Replay)
 
-export async function joinSession(
+export async function joinSessionWithMeta(
   sessionId: string,
   replay = false,
   knownUserId?: string,
-): Promise<string> {
+): Promise<JoinSessionResult> {
   try {
     let userId = knownUserId;
     if (!userId) {
@@ -85,6 +117,13 @@ export async function joinSession(
         }),
       });
       const json = await res.json();
+      if (res.status === 429 || json?.dailyLimitReached) {
+        throw new DailyPlayLimitError(
+          json?.error ||
+            "Daily play limit reached. Your allowance resets at 12:00 AM WAT.",
+          json?.dailyPlays as DailyPlaysInfo | undefined,
+        );
+      }
       if (res.status === 403 || json?.sessionEnded) {
         throw new Error(
           json?.error || "This session has ended and is closed for play.",
@@ -95,7 +134,10 @@ export async function joinSession(
       }
       if (res.ok && json.entryId) {
         safeLocalRemove(`gw_answers_${json.entryId}`);
-        return json.entryId as string;
+        return {
+          entryId: json.entryId as string,
+          dailyPlays: json.dailyPlays as DailyPlaysInfo | undefined,
+        };
       }
     }
   } catch (err) {
@@ -109,10 +151,19 @@ export async function joinSession(
   if (typeof window !== "undefined") {
     const newEntryId = `local-entry-${sessionId}-${Date.now()}`;
     safeLocalSet(localEntryKey, newEntryId);
-    return newEntryId;
+    return { entryId: newEntryId };
   }
 
-  return `local-entry-${sessionId}`;
+  return { entryId: `local-entry-${sessionId}` };
+}
+
+export async function joinSession(
+  sessionId: string,
+  replay = false,
+  knownUserId?: string,
+): Promise<string> {
+  const res = await joinSessionWithMeta(sessionId, replay, knownUserId);
+  return res.entryId;
 }
 
 // Fetch Session Questions
@@ -174,9 +225,7 @@ export async function getSessionQuestions(
           ...sq,
           questions: {
             ...q,
-            question_options: (q?.question_options ?? []).sort(
-              (a, b) => a.position - b.position,
-            ),
+            question_options: shuffleLocalOptions(q?.question_options ?? []),
           },
         };
       }) as unknown as SessionQuestion[];
@@ -217,6 +266,7 @@ export async function submitAnswer(
   sessionEnded?: boolean;
   error?: string;
   myStats?: { rank: number; points: number; responseMs: number; prize: number } | null;
+  dailyPlays?: DailyPlaysInfo;
 }> {
   if (typeof window !== "undefined") {
     try {

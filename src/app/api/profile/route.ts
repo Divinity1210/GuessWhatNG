@@ -251,13 +251,91 @@ export async function POST(req: NextRequest) {
       typeof accountNumber === "string" ||
       typeof accountName === "string"
     ) {
+      const cleanBankName = (bankName ?? "").trim();
+      const cleanAccountNumber = (accountNumber ?? "").replace(/\D/g, "");
+      const cleanAccountName = (accountName ?? "").trim();
+
+      if (cleanAccountNumber.length > 0 && cleanAccountNumber.length !== 10) {
+        return NextResponse.json(
+          { error: "Please enter a valid 10-digit NUBAN bank account number." },
+          { status: 400 },
+        );
+      }
+
+      if (cleanAccountNumber.length === 10 || cleanAccountName.length > 0) {
+        const { data: allBankRows } = await supabase
+          .from("app_settings")
+          .select("key, value")
+          .like("key", "payout_bank_%")
+          .neq("key", `payout_bank_${userId}`);
+
+        const normalizedName = cleanAccountName
+          .toUpperCase()
+          .replace(/\s+/g, " ")
+          .trim();
+        const nameWordCount = normalizedName
+          ? normalizedName.split(" ").filter(Boolean).length
+          : 0;
+        const matchingHolderUserIds: string[] = [];
+
+        for (const row of allBankRows ?? []) {
+          const val = (row.value ?? {}) as {
+            accountNumber?: string;
+            accountName?: string;
+          };
+          const otherAcct = String(val.accountNumber ?? "").replace(/\D/g, "");
+          if (cleanAccountNumber.length === 10 && otherAcct === cleanAccountNumber) {
+            return NextResponse.json(
+              {
+                error:
+                  "This bank account number is already linked to another GuessWhat account. Each player must use a unique bank account.",
+              },
+              { status: 409 },
+            );
+          }
+
+          const otherName = String(val.accountName ?? "")
+            .toUpperCase()
+            .replace(/\s+/g, " ")
+            .trim();
+          if (nameWordCount >= 3 && otherName && otherName === normalizedName) {
+            matchingHolderUserIds.push(row.key.replace("payout_bank_", ""));
+          }
+        }
+
+        if (matchingHolderUserIds.length > 0) {
+          const { data: curProf } = await supabase
+            .from("profiles")
+            .select("risk_score")
+            .eq("id", userId)
+            .maybeSingle();
+          const nextRisk = Math.max(Number(curProf?.risk_score ?? 0), 35);
+          await Promise.all([
+            supabase
+              .from("profiles")
+              .update({ risk_score: nextRisk })
+              .eq("id", userId),
+            supabase.from("audit_logs").insert({
+              actor_id: userId,
+              action: "duplicate_bank_holder_flagged",
+              target_table: "profiles",
+              target_id: userId,
+              detail: {
+                account_name: normalizedName,
+                matched_user_ids: matchingHolderUserIds.slice(0, 10),
+              },
+            }),
+          ]);
+        }
+      }
+
       await supabase.from("app_settings").upsert(
         {
           key: `payout_bank_${userId}`,
           value: {
-            bankName: (bankName ?? "").trim(),
-            accountNumber: (accountNumber ?? "").trim(),
-            accountName: (accountName ?? "").trim(),
+            bankName: cleanBankName,
+            accountNumber: cleanAccountNumber,
+            accountName: cleanAccountName,
           },
           updated_at: new Date().toISOString(),
         },

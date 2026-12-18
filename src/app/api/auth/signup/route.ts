@@ -1,6 +1,75 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 
+const STRICT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "kruat.com",
+  "mailinator.com",
+  "guerrillamail.com",
+  "guerrillamailblock.com",
+  "grr.la",
+  "sharklasers.com",
+  "pokemail.net",
+  "spam4.me",
+  "10minutemail.com",
+  "10minutemail.net",
+  "tempmail.com",
+  "temp-mail.org",
+  "tempmailo.com",
+  "tmpmail.org",
+  "tmpmail.net",
+  "tmailor.com",
+  "yopmail.com",
+  "yopmail.fr",
+  "yopmail.net",
+  "trashmail.com",
+  "trashmail.net",
+  "getnada.com",
+  "mohmal.com",
+  "dispostable.com",
+  "maildrop.cc",
+  "fakeinbox.com",
+  "throwawaymail.com",
+  "mintemail.com",
+  "emailondeck.com",
+  "moakt.com",
+  "mailnesia.com",
+  "tempail.com",
+  "emailfake.com",
+  "crazymailing.com",
+  "burnermail.io",
+  "mailcatch.com",
+  "tempr.email",
+  "discard.email",
+  "inboxbear.com",
+  "dropmail.me",
+  "harakirimail.com",
+  "getairmail.com",
+  "mail-temporaire.fr",
+  "jetable.org",
+  "spamgourmet.com",
+  "mytemp.email",
+  "internxt.com",
+]);
+
+function validateSignupEmail(cleanEmail: string): string | null {
+  if (!STRICT_EMAIL_RE.test(cleanEmail)) {
+    return "Please enter a valid email address (for example, name@gmail.com).";
+  }
+  const [localPart, domain] = cleanEmail.split("@");
+  if (!localPart || !domain) {
+    return "Please enter a valid email address.";
+  }
+  if (localPart.includes("+")) {
+    return "Email aliases with '+' are not allowed. Please use your primary email address.";
+  }
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+    return "Temporary or disposable email services are not allowed. Please use a personal email address.";
+  }
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -24,6 +93,10 @@ export async function POST(req: NextRequest) {
 
     const cleanUsername = String(username).trim();
     const cleanEmail = String(email).trim().toLowerCase();
+    const emailValidationError = validateSignupEmail(cleanEmail);
+    if (emailValidationError) {
+      return NextResponse.json({ error: emailValidationError }, { status: 400 });
+    }
     const rawCode = referralCode || promoCode || "";
     const cleanRef = rawCode ? String(rawCode).trim().toUpperCase() : "";
     const cleanTurf = turf ? String(turf).trim() : "Lagos (Eko)";
@@ -74,42 +147,16 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      // If the user previously tried to register this email and got stuck, activate & update password
-      if (error.message.toLowerCase().includes("already") || error.status === 422) {
-        const { data: listData } = await supabase.auth.admin.listUsers({ perPage: 1000 });
-        const existingAuthUser = listData?.users?.find(
-          (u) => u.email?.toLowerCase() === cleanEmail,
+      const lowerMsg = error.message.toLowerCase();
+      if (
+        lowerMsg.includes("already") ||
+        lowerMsg.includes("exists") ||
+        error.status === 422
+      ) {
+        return NextResponse.json(
+          { error: "An account with this email already exists. Please log in instead." },
+          { status: 409 },
         );
-        if (existingAuthUser) {
-          const { error: updErr } = await supabase.auth.admin.updateUserById(
-            existingAuthUser.id,
-            {
-              password: String(password),
-              email_confirm: true,
-              user_metadata: {
-                ...existingAuthUser.user_metadata,
-                username: cleanUsername,
-                turf: cleanTurf,
-                referral_code: cleanRef,
-              },
-            },
-          );
-          if (!updErr) {
-            if (referrerId && referrerId !== existingAuthUser.id) {
-              await supabase
-                .from("profiles")
-                .update({ referred_by: referrerId })
-                .eq("id", existingAuthUser.id)
-                .is("referred_by", null);
-            }
-            return NextResponse.json({
-              ok: true,
-              userId: existingAuthUser.id,
-              email: cleanEmail,
-              recovered: true,
-            });
-          }
-        }
       }
 
       return NextResponse.json(
