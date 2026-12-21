@@ -66,6 +66,12 @@ export default function LandingPage() {
             >
               Leaderboard
             </Link>
+            <Link
+              href="/terms"
+              className="text-sm font-medium text-slate-300 hover:text-white transition-colors"
+            >
+              Terms
+            </Link>
           </nav>
           <div className="flex items-center gap-2 sm:gap-3">
             <Button
@@ -308,7 +314,7 @@ export default function LandingPage() {
               Leaderboard
             </Link>
             <Link href="/terms" className="hover:text-white transition-colors">
-              Terms
+              Terms of Service
             </Link>
             <Link href="/privacy" className="hover:text-white transition-colors">
               Privacy

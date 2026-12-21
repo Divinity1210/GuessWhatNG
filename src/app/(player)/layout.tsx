@@ -35,7 +35,7 @@ import {
   CloseIcon,
   MenuIcon,
 } from "@/components/ui/Icons";
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 
 const navGroups = [
   {
@@ -56,6 +56,7 @@ const navGroups = [
       { label: "Referrals", href: "/referrals", Icon: UsersIcon },
       { label: "Support", href: "/support", Icon: HeadsetIcon },
       { label: "Settings", href: "/settings", Icon: SettingsIcon },
+      { label: "Terms of Service", href: "/terms", Icon: FileText },
     ],
   },
 ];
