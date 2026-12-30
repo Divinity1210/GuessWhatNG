@@ -141,31 +141,31 @@ export const GUESSWHAT_KNOWLEDGE_BANK: FaqArticle[] = [
   },
   {
     id: "free-entry-unlimited-replays",
-    title: "Free Entry & Unlimited Replays",
+    title: "Free Entry & Daily Play Allowance",
     category: "Gameplay & Rules",
-    keywords: ["free", "cost", "fee", "entry", "pay", "replay", "replays", "unlimited", "again", "price"],
+    keywords: ["free", "cost", "fee", "entry", "pay", "replay", "replays", "limit", "daily", "again", "price"],
     sampleQuestions: [
       "Is GuessWhat really free to play?",
       "How many times can I replay a session?",
     ],
     answer:
-      "Entering and replaying any live GuessWhat session is 100% free (₦0). You can replay as many times as you want before the session countdown hits 00:00 to sharpen your picks and speed.",
+      "Entering and replaying any live GuessWhat session is 100% free (₦0). You get up to 5 plays per day (resetting at 12:00 AM WAT) while the session countdown is open.",
     ctaLabel: "Start Free Round",
     ctaHref: "/play",
   },
   {
     id: "best-score-safety",
-    title: "Does Replaying Ever Lower My Rank?",
+    title: "Does Replaying Lower My Rank?",
     category: "Gameplay & Rules",
-    keywords: ["replay", "lower", "hurt", "drop", "lose", "rank", "best", "score", "safe", "worse"],
+    keywords: ["replay", "lower", "hurt", "drop", "lose", "rank", "best", "latest", "score", "safe", "worse", "replace"],
     sampleQuestions: [
       "Will replaying hurt my rank if I score lower?",
       "Does my second attempt replace my higher score?",
     ],
     answer:
-      "Never. Your leaderboard slot ALWAYS keeps your highest-scoring round (and your fastest total time achieved at that top score). If a replay attempt scores lower than your best round, it is safely archived without lowering your rank.",
-    ctaLabel: "Replay Safely Now",
-    ctaHref: "/play",
+      "Yes. Your leaderboard rank and time always come from your latest attempt, and each player counts once in the crowd tally using their latest picks. If you replay and score lower or finish slower, your new round replaces your previous score on the board.",
+    ctaLabel: "View Scoring Rules",
+    ctaHref: "/how-to-play#scoring",
   },
   {
     id: "question-formats",

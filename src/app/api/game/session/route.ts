@@ -168,7 +168,7 @@ export async function GET(req: NextRequest) {
 
     const { data: allSessions } = await supabase
       .from("game_sessions")
-      .select("id, name, status, starts_at, ends_at, prize_pool, prize_structure")
+      .select("id, name, status, starts_at, ends_at, prize_pool, prize_structure, scoring_mode")
       .in("status", ["active", "completed", "closing"])
       .order("starts_at", { ascending: false })
       .limit(20);
@@ -210,7 +210,7 @@ export async function GET(req: NextRequest) {
     if (sessionId && !targetSession && isUuid(sessionId)) {
       const { data: fetchedSession } = await supabase
         .from("game_sessions")
-        .select("id, name, status, starts_at, ends_at, prize_pool, prize_structure")
+        .select("id, name, status, starts_at, ends_at, prize_pool, prize_structure, scoring_mode")
         .eq("id", sessionId)
         .maybeSingle();
       if (fetchedSession) {
@@ -676,7 +676,7 @@ export async function POST(req: NextRequest) {
       const [{ data: sessionRow }, { data: playerProfile }] = await Promise.all([
         supabase
           .from("game_sessions")
-          .select("id, name, status, ends_at")
+          .select("id, name, status, ends_at, scoring_mode")
           .eq("id", sessionId)
           .maybeSingle(),
         supabase
@@ -792,14 +792,29 @@ export async function POST(req: NextRequest) {
             });
           }
 
+          const isLatestUniqueMode =
+            (sessionRow?.scoring_mode ?? "latest_unique") !== "legacy_best_all_votes";
+
           await supabase.from("answers").delete().eq("entry_id", existing.id);
           await supabase
             .from("session_entries")
             .update({
               joined_at: new Date().toISOString(),
               completed_at: null,
+              ...(isLatestUniqueMode
+                ? {
+                    total_score: null,
+                    total_response_ms: null,
+                    final_rank: null,
+                    prize_awarded: 0,
+                  }
+                : {}),
             })
             .eq("id", existing.id);
+
+          if (isLatestUniqueMode) {
+            await recalculateSessionViaRpc(supabase, sessionId);
+          }
 
           await supabase.from("audit_logs").insert({
             actor_id: userId,

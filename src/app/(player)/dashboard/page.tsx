@@ -539,7 +539,7 @@ export default function DashboardPage() {
                 >
                   <PlayIcon className="size-4.5 fill-current" />
                   <span>
-                    {myRow ? `Play Again · Beat ${myRow.points}p` : "Play Free Now"}
+                    {myRow ? `Play Again · Current ${myRow.points}p` : "Play Free Now"}
                   </span>
                 </Button>
               ) : (
@@ -585,14 +585,14 @@ export default function DashboardPage() {
                 {formatHeroSessionTitle(activeSession?.name)} Summary
               </h2>
               <p className="text-sm text-slate-300">
-                Your highest round stays safe on the board even when you replay.
+                Your latest round counts on the board. Replaying replaces your previous score and time.
               </p>
             </div>
 
             <dl className="mx-auto w-full max-w-md grid grid-cols-2 gap-2.5 sm:gap-3">
               <div className="rounded-2xl border border-white/10 bg-white/[0.03] min-w-0 px-3 py-3.5 sm:px-4 sm:py-4">
                 <dt className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  {isSessionEnded ? "Your Rank" : "Your Best"}
+                  {isSessionEnded ? "Your Rank" : "Your Latest"}
                 </dt>
                 <dd className="mt-1 font-display text-lg sm:text-xl font-bold text-emerald-400 tabular-nums truncate">
                   {myRow ? `${formatOrdinal(myRow.rank)} · ${myRow.points}p` : "Not played"}

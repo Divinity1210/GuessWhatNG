@@ -80,7 +80,7 @@ const TOUR_STEPS: TourStep[] = [
     target: "live-session",
     badge: "Step 1 of 5 · Live Session",
     title: "Check the Live Session & Prize Pool",
-    body: "This card shows the active cash Prize Pool, total live guesses, and countdown timer. Entry and replays are 100% free until the clock hits 00:00.",
+    body: "This card shows the active cash Prize Pool, live votes, and countdown timer. Entry is 100% free with up to 5 plays per day until the clock hits 00:00.",
     tip: "Swipe this card anytime to see your standing and past results.",
   },
   {
@@ -95,8 +95,8 @@ const TOUR_STEPS: TourStep[] = [
     id: "leaderboard",
     target: "nav-leaderboard",
     badge: "Step 3 of 5 · Rankings & Replays",
-    title: "Climb the Leaderboard Safely",
-    body: "Scores update live as more players join. Top 36 players share the cash pool when the session closes. Replaying never lowers your rank because the board only keeps your highest score.",
+    title: "Climb the Leaderboard & Weigh Replays",
+    body: "Scores update live as players finish, and each player counts once in the crowd tally. Replaying replaces your previous score and time on the board, so choose your retries wisely.",
     tip: "You can also check the Referral Cash Leaderboard tab here.",
   },
   {

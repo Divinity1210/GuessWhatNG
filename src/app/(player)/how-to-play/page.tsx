@@ -48,8 +48,8 @@ const gameLoop = [
   },
   {
     step: "3",
-    title: "Climb Live and Replay Free",
-    body: "Your round scores immediately on the Live Leaderboard. Because replays are unlimited and free, you can try again to improve your score before closing.",
+    title: "Climb Live and Weigh Every Replay",
+    body: "Your latest round sets your score and time on the Live Leaderboard, and each player counts once in the crowd tally. You get up to 5 free plays per day, and replaying replaces your previous score.",
   },
   {
     step: "4",
@@ -85,15 +85,15 @@ const colorSwatches = [
 const faqItems = [
   {
     q: "Is it really free to enter and replay a live session?",
-    a: "Yes. Entering the active live session and replaying to beat your score costs ₦0. Unlimited replays stay open until the countdown timer reaches 00:00:00.",
+    a: "Yes. Entering the active live session and replaying costs ₦0. You can play up to 5 rounds per day (resetting at 12:00 AM WAT) while the session countdown is open.",
   },
   {
     q: "Why does the Leaderboard say Provisional while the session is open?",
-    a: "Crowd points are calculated dynamically from everyone's picks across the session. When new players finish rounds, the popularity order of options on a question can shift, which updates live ranks until closing.",
+    a: "Crowd points are calculated dynamically from every player's latest picks across the session (one vote per player per question). As new players join or players update their picks, the popularity order can shift until closing.",
   },
   {
     q: "Will replaying hurt my rank if I score lower on my second try?",
-    a: "Never. Your Leaderboard slot only keeps your highest scoring round (and your fastest total time achieved at that top score). A weaker replay attempt is archived automatically without lowering your rank.",
+    a: "Yes. Your Leaderboard rank always uses your latest attempt (score and total time), and your latest picks also replace your vote in the crowd tally. Replaying is a real risk-versus-reward call, so think carefully before replacing a strong score.",
   },
   {
     q: "How does the speed stopwatch tiebreaker work?",
@@ -312,10 +312,10 @@ export default function HowToPlayPage() {
               </span>
               <div>
                 <h3 className="font-display text-sm font-bold text-white">
-                  Best-Score Replay Protection
+                  Latest Attempt Counts &amp; One Vote per Player
                 </h3>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Replay for free anytime. Only your highest score (and fastest tiebreak time at that score) counts on the Leaderboard, so trying again carries zero risk.
+                  You get up to 5 free plays per day, and each player counts once in the crowd tally. Replaying replaces your previous leaderboard score and time, making every retry a true risk-versus-reward decision.
                 </p>
               </div>
             </div>

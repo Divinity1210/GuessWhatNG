@@ -1,4 +1,4 @@
-const CACHE_NAME = "gw-pwa-v7";
+const CACHE_NAME = "gw-pwa-v8";
 const PRECACHE_URLS = [
   "/offline",
   "/gw-logo.png",

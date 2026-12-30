@@ -92,6 +92,13 @@ export default function PlayPage() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [dailyPlays, setDailyPlays] = useState<DailyPlaysInfo | null>(null);
+  const [myStanding, setMyStanding] = useState<{
+    rank: number;
+    points: number;
+    responseMs: number;
+    prize: number;
+  } | null>(null);
+  const [confirmingReplay, setConfirmingReplay] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundMuted, setSoundMutedState] = useState(false);
   const [musicPlaying, setMusicPlaying] = useState(false);
@@ -185,6 +192,28 @@ export default function PlayPage() {
           if (data.dailyPlays) {
             setDailyPlays(data.dailyPlays as DailyPlaysInfo);
           }
+          if (user?.id && Array.isArray(data.leaderboard)) {
+            const mine = data.leaderboard.find(
+              (r: { user_id?: string }) => r.user_id === user.id,
+            ) as
+              | {
+                  rank?: number;
+                  points?: number;
+                  response_ms?: number;
+                  prize?: number;
+                }
+              | undefined;
+            if (mine && typeof mine.points === "number") {
+              setMyStanding({
+                rank: Number(mine.rank ?? 0),
+                points: Number(mine.points ?? 0),
+                responseMs: Number(mine.response_ms ?? 0),
+                prize: Number(mine.prize ?? 0),
+              });
+            } else {
+              setMyStanding(null);
+            }
+          }
           if (data.session) {
             setActiveSession(data.session as SessionRow);
             return;
@@ -276,6 +305,7 @@ export default function PlayPage() {
       return;
     }
     setJoining(true);
+    setConfirmingReplay(false);
     setJoinError(null);
     playGameStart();
 
@@ -327,7 +357,11 @@ export default function PlayPage() {
       setPhase("playing");
     } else {
       playSessionComplete();
-      if (stats) setFinalStats(stats);
+      if (stats) {
+        setFinalStats(stats);
+        setMyStanding(stats);
+      }
+      setConfirmingReplay(false);
       setPhase("completed");
       if (isSessionEnded && activeSession?.id) {
         setTimeout(() => {
@@ -465,21 +499,70 @@ export default function PlayPage() {
 
           {!isSessionEnded ? (
             <div className="pt-1 space-y-3">
-              <Button
-                size="lg"
-                onClick={handleStartPlay}
-                disabled={joining || !activeSession || isSessionEnded || isDailyLimitReached}
-                className="w-full sm:w-auto px-14 py-4 text-base font-bold inline-flex items-center justify-center gap-2.5 shadow-lg"
-              >
-                <PlayIcon className="size-5 fill-current" />
-                <span>
-                  {joining
-                    ? "Starting..."
-                    : isDailyLimitReached && dailyPlays
-                    ? `Daily Limit Reached (${dailyPlays.used}/${dailyPlays.limit})`
-                    : "Start Round"}
-                </span>
-              </Button>
+              {myStanding && (
+                <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-4 py-3 text-xs text-slate-200 space-y-1">
+                  <p className="font-semibold text-amber-200">
+                    Current Standing: {formatOrdinal(myStanding.rank)} · {myStanding.points} pts ({formatStopwatch(myStanding.responseMs)})
+                  </p>
+                  <p className="text-slate-300">
+                    Replaying replaces your current leaderboard score and time with your latest round.
+                  </p>
+                </div>
+              )}
+
+              {confirmingReplay && myStanding ? (
+                <div className="rounded-xl border border-amber-400/40 bg-[#131929] p-4 space-y-3">
+                  <p className="text-xs sm:text-sm font-semibold text-white">
+                    Replace your current {myStanding.points} pts ({formatOrdinal(myStanding.rank)})?
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    Starting a new round clears your previous score on the board, even if your new run scores lower.
+                  </p>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
+                    <Button
+                      size="lg"
+                      onClick={handleStartPlay}
+                      disabled={joining || isDailyLimitReached}
+                      className="font-bold"
+                    >
+                      {joining ? "Starting..." : "Confirm & Start New Round"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      onClick={() => setConfirmingReplay(false)}
+                      disabled={joining}
+                    >
+                      Keep Current Score
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    if (myStanding) {
+                      setConfirmingReplay(true);
+                    } else {
+                      void handleStartPlay();
+                    }
+                  }}
+                  disabled={joining || !activeSession || isSessionEnded || isDailyLimitReached}
+                  className="w-full sm:w-auto px-14 py-4 text-base font-bold inline-flex items-center justify-center gap-2.5 shadow-lg"
+                >
+                  <PlayIcon className="size-5 fill-current" />
+                  <span>
+                    {joining
+                      ? "Starting..."
+                      : isDailyLimitReached && dailyPlays
+                      ? `Daily Limit Reached (${dailyPlays.used}/${dailyPlays.limit})`
+                      : myStanding
+                      ? "Play Again (Replaces Score)"
+                      : "Start Round"}
+                  </span>
+                </Button>
+              )}
+
               {dailyPlays && (
                 <p
                   className={`text-xs font-medium ${
@@ -864,7 +947,7 @@ export default function PlayPage() {
             <p className="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
               {isEnded
                 ? "Check the official winners and the 10 to 1 crowd vote breakdown."
-                : `Your best score is active on the ${activeSession.name} leaderboard and adjusts live as more players finish.`}
+                : `Your latest round is live on the ${activeSession.name} leaderboard and adjusts as more players finish. Replaying replaces this score and time.`}
             </p>
           </div>
 
@@ -879,7 +962,7 @@ export default function PlayPage() {
             </div>
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Best Score
+                Latest Score
               </p>
               <p className="font-display text-lg sm:text-xl font-bold text-white mt-0.5 tabular-nums">
                 {finalStats ? `${finalStats.points} pts` : "-"}
@@ -928,6 +1011,35 @@ export default function PlayPage() {
             </div>
           )}
 
+          {!isEnded && confirmingReplay && (
+            <div className="rounded-xl border border-amber-400/40 bg-[#131929] p-4 space-y-3">
+              <p className="text-xs sm:text-sm font-semibold text-white">
+                Replace your current {finalStats ? `${finalStats.points} pts` : "score"}?
+              </p>
+              <p className="text-xs text-slate-300">
+                Your new attempt replaces your leaderboard score and time, even if it finishes lower.
+              </p>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
+                <Button
+                  size="lg"
+                  onClick={handleStartPlay}
+                  disabled={joining || isDailyLimitReached}
+                  className="font-bold"
+                >
+                  {joining ? "Starting..." : "Confirm & Play Again"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => setConfirmingReplay(false)}
+                  disabled={joining}
+                >
+                  Keep This Score
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
             {isEnded && (
               <button
@@ -955,11 +1067,11 @@ export default function PlayPage() {
                 <span>{isEnded ? "Final Winners" : "Live Leaderboard"}</span>
               </Button>
             </span>
-            {!isEnded && (
+            {!isEnded && !confirmingReplay && (
               <Button
                 variant="secondary"
                 size="lg"
-                onClick={handleStartPlay}
+                onClick={() => setConfirmingReplay(true)}
                 disabled={joining || isDailyLimitReached}
               >
                 {isDailyLimitReached && dailyPlays

@@ -266,7 +266,7 @@ export default function LandingPage() {
               </div>
 
               <p className="text-xs leading-relaxed text-slate-400">
-                Payouts go straight to the bank account saved in your profile once the 14-day session closes. Replay anytime before closing to beat your best score.
+                Payouts go straight to the bank account saved in your profile once the 14-day session closes. Play up to 5 free rounds per day, knowing your latest completed round sets your rank on the board.
               </p>
             </div>
           </div>
